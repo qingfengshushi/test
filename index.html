@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <!--
+      声明文档类型为 HTML5。
+      当你看到这一行时，该文件已经被修改。
+      浏览器看到 <!doctype html> 后，会用标准模式解析页面，避免老旧兼容模式导致布局尺寸、间距和按钮表现不一致。
+    -->
+
+    <!--
+      lang="zh-CN" 表示页面主要语言是简体中文。
+      这样浏览器、翻译工具和读屏软件能更准确地处理中文内容。
+    -->
+
+    <!--
+      使用 UTF-8 编码。
+      这个小游戏里有中文标题、按钮和提示语；如果不声明 UTF-8，中文在某些环境下可能显示成乱码。
+    -->
+    <meta charset="utf-8">
+
+    <!--
+      viewport 用来适配手机屏幕。
+      width=device-width 表示页面宽度等于设备屏幕宽度；
+      initial-scale=1 表示初始缩放比例为 1。
+      如果没有这行，手机浏览器可能按桌面网页宽度渲染，棋盘和按钮会显得很小。
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- 浏览器标签页标题，也会作为收藏夹和窗口标题显示。 -->
+    <title>限时方块合并</title>
+
+    <!--
+      引入外部 CSS 文件。
+      这样 HTML 专注负责结构，styles.css 专注负责外观。
+      分离之后，改颜色、布局、动画时不用碰游戏结构，也不容易误伤 JavaScript 逻辑。
+    -->
+    <link rel="stylesheet" href="styles.css">
+  </head>
+
+  <body>
+    <!--
+      main 是整款小游戏的主区域。
+      class="game-shell" 给 CSS 一个稳定的选择器，用来控制整体宽度、居中、间距和响应式布局。
+      aria-label 给辅助技术一个页面区域名称，让它知道这是“限时方块合并小游戏”。
+    -->
+    <main class="game-shell" aria-label="限时方块合并小游戏">
+      <!--
+        header 放顶部状态信息。
+        这里不放游戏操作按钮，是为了让玩家一眼先看到本局最关键的数据：分数、时间、最高分。
+        class="topbar" 对应 CSS 里的三列网格布局。
+      -->
+      <header class="topbar">
+        <!--
+          每个 stat 都是一张小状态块。
+          使用 section 而不是普通 div，是因为它们各自表达一个独立信息区。
+          aria-label 补充说明这个区域表示当前分数。
+        -->
+        <section class="stat" aria-label="当前分数">
+          <!-- stat-label 是固定标签文本，告诉玩家下面的数字是什么。 -->
+          <span class="stat-label">分数</span>
+
+          <!--
+            strong 让数字在语义和视觉上都更突出。
+            id="score" 是给 script.js 使用的锚点：每次合并加分后，JS 会找到这个元素并更新文本。
+          -->
+          <strong id="score">0</strong>
+        </section>
+
+        <!--
+          timer 额外加了一个 class，方便 CSS 单独把时间数字做成警示色。
+          倒计时是限时玩法的核心压力来源，所以放在顶部中间位置。
+        -->
+        <section class="stat timer" aria-label="剩余时间">
+          <span class="stat-label">时间</span>
+
+          <!--
+            只把数字 60 放进 span，并给它 id="timeLeft"。
+            好处是 JS 只更新数字，不需要每秒重新拼接整个 “60s” 字符串。
+            外面的 s 是静态单位，结构更清楚。
+          -->
+          <strong><span id="timeLeft">60</span>s</strong>
+        </section>
+
+        <!--
+          最高分和当前分数分开显示。
+          最高分会从浏览器 localStorage 读取，所以刷新页面后仍然能保留。
+        -->
+        <section class="stat" aria-label="最高分">
+          <span class="stat-label">最高</span>
+
+          <!-- id="bestScore" 让 JS 能把本地保存的最高分写回页面。 -->
+          <strong id="bestScore">0</strong>
+        </section>
+      </header>
+
+      <!--
+        status-row 是局内反馈区。
+        它把“连击倍率”和“操作提示”放在棋盘上方，玩家不用离开棋盘视线太远。
+        aria-live="polite" 表示这里的提示变化可以被读屏软件温和播报，不会强行打断当前朗读。
+      -->
+      <section class="status-row" aria-live="polite">
+        <div>
+          <span class="status-label">连击</span>
+
+          <!--
+            连击倍率单独设置 id。
+            合并成功后 JS 只需要更新这个数字，例如 x1、x2、x3。
+          -->
+          <strong id="combo">x1</strong>
+        </div>
+
+        <!--
+          统一消息区域。
+          选择方块、合并成功、暂停、时间到等提示都写在这里。
+          这样比频繁弹窗更轻，不会打断小游戏节奏。
+        -->
+        <p id="message">选择一个方块，再选择相邻且相同的方块进行合并。</p>
+      </section>
+
+      <!--
+        board-wrap 包住棋盘和结束面板。
+        CSS 会把它设为相对定位容器，这样 game-over 结算层可以覆盖在棋盘上方，而不是挤开页面布局。
+      -->
+      <section class="board-wrap">
+        <!--
+          board 是棋盘容器，本身先留空。
+          具体的 5x5 方块按钮由 script.js 根据数组动态生成。
+          这样棋盘状态只维护在 JS 里，HTML 不需要手写 25 个重复按钮。
+          role="grid" 表示这是网格型交互区域，aria-label 说明它是方块棋盘。
+        -->
+        <div id="board" class="board" role="grid" aria-label="方块棋盘"></div>
+
+        <!--
+          gameOver 是游戏结束结算层。
+          hidden 表示初始不显示；倒计时归零后，script.js 会移除隐藏状态并写入最终分数。
+        -->
+        <div id="gameOver" class="game-over" hidden>
+          <h1>时间到</h1>
+
+          <!--
+            finalScore 只在结算时更新。
+            它和顶部 score 分开，是为了让结束面板能固定展示本局最终结果。
+          -->
+          <p>本局得分 <strong id="finalScore">0</strong></p>
+
+          <!--
+            type="button" 明确这是普通按钮。
+            虽然当前页面没有表单，但养成这个习惯可以避免按钮在表单里默认触发提交。
+          -->
+          <button id="playAgain" class="primary-button" type="button">再来一局</button>
+        </div>
+      </section>
+
+      <!--
+        footer 放局内控制按钮。
+        把控制区放在棋盘下方，玩家点击棋盘时不容易误触暂停或重开。
+        aria-label 让辅助技术知道这一组按钮属于游戏控制。
+      -->
+      <footer class="controls" aria-label="游戏控制">
+        <!--
+          重新开始是主要操作之一，所以加 primary-button 强调。
+          id="restartButton" 用于 JS 绑定重新开局事件。
+        -->
+        <button id="restartButton" class="primary-button" type="button">重新开始</button>
+
+        <!--
+          暂停按钮的文字会在“暂停”和“继续”之间切换。
+          JS 通过 id="pauseButton" 找到它并绑定点击事件。
+        -->
+        <button id="pauseButton" type="button">暂停</button>
+
+        <!--
+          音效开关使用 aria-pressed 表示当前是否处于按下/开启状态。
+          这比只改按钮文字更完整，因为辅助技术也能知道开关状态。
+        -->
+        <button id="soundButton" type="button" aria-pressed="true">音效开</button>
+      </footer>
+    </main>
+
+    <!--
+      JavaScript 放在 body 底部加载。
+      这样浏览器会先解析出上面的 DOM 元素，script.js 执行时才能顺利通过 id 找到它们并绑定事件。
+      如果脚本放在 head 里，就需要额外等待 DOMContentLoaded，代码会多一层处理。
+    -->
+    <script src="script.js"></script>
+  </body>
+</html>
